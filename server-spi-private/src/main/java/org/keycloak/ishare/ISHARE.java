@@ -103,7 +103,6 @@ class ISHAREPartyInfo implements Serializable {
 @JsonIgnoreProperties(ignoreUnknown = true)
 class ISHAREPartyClaim implements Serializable {
     public String type;
-    public String status;
     public String x5c;
 }
 
@@ -422,11 +421,8 @@ public class ISHARE {
         if (party == null || !clientId.equals(party.party_id) || party.claims == null) {
             return false;
         }
-        boolean active = party.claims.stream().anyMatch(claim -> claim != null
-                && "frameworkCompliance".equals(claim.type) && "active".equals(claim.status));
-        boolean certificateMatches = party.claims.stream().anyMatch(claim -> claim != null
+        return party.claims.stream().anyMatch(claim -> claim != null
                 && "x509Certificate".equals(claim.type) && clientCert.equals(claim.x5c));
-        return active && certificateMatches;
     }
 
     public boolean validateJwtToken(JsonWebToken token, String idpEORI) throws Exception
