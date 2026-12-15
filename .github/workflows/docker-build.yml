@@ -25,13 +25,53 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
+
+      - name: Cache pnpm packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: keycloak-pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            keycloak-pnpm-${{ runner.os }}-${{ runner.arch }}-
+
+      # Maven checks individual module inputs. Include the shared JS workspace
+      # in the key because the UI builds also read sources outside their modules.
+      - name: Cache Maven build outputs
+        uses: actions/cache@v4
+        env:
+          BUILD_CACHE_KEY: keycloak-build-${{ runner.os }}-${{ runner.arch }}-jdk17-${{ hashFiles('.mvn/**', 'pom.xml', 'js/**') }}
+        with:
+          # Rebuild the server and distribution together. The assembly reads
+          # quarkus/server/target/lib directly, outside the installed JARs.
+          path: |
+            ~/.m2/build-cache/**
+            !~/.m2/build-cache/*/org.keycloak/keycloak-quarkus-server-app/**
+            !~/.m2/build-cache/*/org.keycloak/keycloak-quarkus-dist/**
+          key: ${{ env.BUILD_CACHE_KEY }}-${{ github.sha }}
+          restore-keys: |
+            ${{ env.BUILD_CACHE_KEY }}-
+
       - name: Build Keycloak distribution
-        run: ./mvnw install -B -DskipTests -DskipExamples
+        run: >-
+          ./mvnw install -B -ntp -DskipTests -DskipExamples
+          -pl quarkus/deployment,quarkus/dist -am
+          -Dmaven.build.cache.enabled=true
+          -Dmaven.build.cache.location="$HOME/.m2/build-cache"
+
+      - name: Stage server archive
+        run: cp quarkus/dist/target/keycloak-*.tar.gz quarkus/container/keycloak-dist.tar.gz
+
+      - uses: docker/setup-buildx-action@v4
       - name: Build image
-        run: |
-          cp quarkus/dist/target/keycloak-*.tar.gz quarkus/container/
-          dist=$(basename quarkus/container/keycloak-*.tar.gz)
-          docker build --build-arg KEYCLOAK_DIST="$dist" -t keycloak-ishare:ci quarkus/container
+        uses: docker/build-push-action@v7
+        with:
+          context: quarkus/container
+          build-args: KEYCLOAK_DIST=keycloak-dist.tar.gz
+          load: true
+          tags: keycloak-ishare:ci
+          cache-from: type=gha,scope=keycloak-ishare
+          cache-to: type=gha,mode=max,scope=keycloak-ishare
+
       - name: Check executable starts
         run: docker run --rm --network none keycloak-ishare:ci --version
       - name: Publish image
