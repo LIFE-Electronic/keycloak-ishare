@@ -35,14 +35,19 @@ public class ISHARETest {
         return (boolean) method.invoke(ishare, jwt, clientId, clientCert, "idp");
     }
 
-    private String activeClaims() {
-        return "{\"type\":\"frameworkCompliance\",\"status\":\"active\"},"
-                + "{\"type\":\"x509Certificate\",\"x5c\":\"certificate\"}";
+    private static final String CERTIFICATE = "{\"type\":\"x509Certificate\",\"status\":\"active\",\"x5c\":\"certificate\"}";
+
+    @Test
+    public void ignoresFrameworkComplianceStatus() throws Exception {
+        for (String status : new String[]{"active", "inactive"}) {
+            String framework = "{\"type\":\"frameworkCompliance\",\"status\":\"" + status + "\"}";
+            assertTrue(validate(party(framework + "," + CERTIFICATE), "client", "certificate"));
+        }
     }
 
     @Test
-    public void acceptsV3PartyAndCertificateClaims() throws Exception {
-        assertTrue(validate(party(activeClaims()), "client", "certificate"));
+    public void acceptsV3PartyWithoutFrameworkCompliance() throws Exception {
+        assertTrue(validate(party(CERTIFICATE), "client", "certificate"));
         ISHARESatellitePartiesResponse response = JsonSerialization.readValue(
                 "{\"partyToken\":\"signed-token\"}", ISHARESatellitePartiesResponse.class);
         assertEquals("signed-token", response.party_token);
@@ -52,12 +57,12 @@ public class ISHARETest {
     }
 
     @Test
-    public void rejectsMissingInactiveOrMismatchedParty() throws Exception {
+    public void rejectsMissingOrMismatchedPartyAndCertificate() throws Exception {
         assertFalse(validate(null, "client", "certificate"));
         assertFalse(validate(party(""), "client", "certificate"));
-        assertFalse(validate(party(activeClaims()), "other", "certificate"));
-        assertFalse(validate(party(activeClaims()), "client", "other"));
-        assertFalse(validate(party(activeClaims().replace("active", "inactive")),
+        assertFalse(validate(party(CERTIFICATE), "other", "certificate"));
+        assertFalse(validate(party(CERTIFICATE), "client", "other"));
+        assertFalse(validate(party("{\"type\":\"frameworkCompliance\",\"status\":\"active\"}"),
                 "client", "certificate"));
         assertFalse(validate("{}",
                 "client", "certificate"));
